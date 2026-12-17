@@ -54,8 +54,11 @@ class StartPage(BasePage):
 
     def _build(self) -> None:
         self.devices: dict[str, str] = {}
+        self.fastboot_devices: dict[str, str] = {}
+        self._busy = False
         self.catalog: catalog_mod.Catalog | None = None
         self.device_var = tk.StringVar(value="")
+        self.fastboot_var = tk.StringVar(value="")
         self.catalog_var = tk.StringVar(value="Loading device catalog...")
         self.file_var = tk.StringVar(value="No ZIP package selected.")
 
@@ -101,6 +104,33 @@ class StartPage(BasePage):
             anchor="w", pady=(10, 0)
         )
 
+        fastboot_row = ttk.Frame(device_frame, style="Card.TFrame")
+        fastboot_row.pack(fill="x", pady=(12, 0))
+        ttk.Label(fastboot_row, text="Fastboot device:", style="Card.TLabel").pack(side="left")
+        self.fastboot_combo = ttk.Combobox(
+            fastboot_row,
+            textvariable=self.fastboot_var,
+            state="readonly",
+            width=46,
+        )
+        self.fastboot_combo.pack(side="left", padx=(8, 0))
+        fastboot_buttons = ttk.Frame(device_frame, style="Card.TFrame")
+        fastboot_buttons.pack(anchor="w", pady=(8, 0))
+        self.fastboot_recovery_button = ttk.Button(
+            fastboot_buttons,
+            text="Reboot to recovery",
+            command=lambda: self.app.fastboot_reboot_async("recovery"),
+            state="disabled",
+        )
+        self.fastboot_recovery_button.pack(side="left")
+        self.fastboot_system_button = ttk.Button(
+            fastboot_buttons,
+            text="Reboot to Android",
+            command=lambda: self.app.fastboot_reboot_async("system"),
+            state="disabled",
+        )
+        self.fastboot_system_button.pack(side="left", padx=(8, 0))
+
         auto_frame = ttk.LabelFrame(self, text="Automatic download", padding=16)
         auto_frame.pack(fill="x", pady=10)
         ttk.Label(auto_frame, textvariable=self.catalog_var, style="CardMuted.TLabel", wraplength=620).pack(anchor="w")
@@ -120,6 +150,9 @@ class StartPage(BasePage):
 
     def selected_serial(self) -> str | None:
         return self.devices.get(self.device_var.get())
+
+    def selected_fastboot_serial(self) -> str | None:
+        return self.fastboot_devices.get(self.fastboot_var.get())
 
     def selected_label(self) -> str | None:
         value = self.device_var.get()
@@ -143,6 +176,17 @@ class StartPage(BasePage):
         else:
             self.device_var.set("")
 
+        previous_fastboot = self.fastboot_var.get()
+        self.fastboot_devices = {device.label: device.serial for device in result.fastboot_devices}
+        fastboot_labels = list(self.fastboot_devices)
+        self.fastboot_combo.configure(values=fastboot_labels)
+        if previous_fastboot in self.fastboot_devices:
+            self.fastboot_var.set(previous_fastboot)
+        elif fastboot_labels:
+            self.fastboot_var.set(fastboot_labels[0])
+        else:
+            self.fastboot_var.set("")
+
         lines: list[str] = []
         if result.adb_devices:
             lines.append(f"{len(result.adb_devices)} ADB device(s) detected.")
@@ -150,7 +194,9 @@ class StartPage(BasePage):
             lines.append("No ADB device detected. Connect a device with USB debugging enabled, then refresh.")
         if result.fastboot_devices:
             serials = ", ".join(device.serial for device in result.fastboot_devices)
-            lines.append(f"Fastboot device(s): {serials}. Reboot into recovery or Android before installing.")
+            lines.append(
+                f"Fastboot device(s): {serials}. Use the fastboot buttons to reboot to recovery or Android."
+            )
         if result.errors:
             lines.extend(result.errors)
         self.device_status_var.set("\n".join(lines))
@@ -173,19 +219,21 @@ class StartPage(BasePage):
         self._refresh_actions()
 
     def set_busy(self, busy: bool, message: str | None = None, error: bool = False) -> None:
+        self._busy = busy
         state = "disabled" if busy else "normal"
         self.choose_button.configure(state=state)
         self.refresh_button.configure(state=state)
-        if busy:
-            self.download_button.configure(state="disabled")
-        else:
-            self._refresh_actions()
+        self._refresh_actions()
         if message:
             self.set_status(message, error=error)
 
     def _refresh_actions(self) -> None:
-        can_download = bool(self.devices and self.catalog and self.catalog.devices)
+        can_download = not self._busy and bool(self.devices and self.catalog and self.catalog.devices)
         self.download_button.configure(state="normal" if can_download else "disabled")
+        can_fastboot = not self._busy and bool(self.fastboot_devices)
+        fastboot_state = "normal" if can_fastboot else "disabled"
+        self.fastboot_recovery_button.configure(state=fastboot_state)
+        self.fastboot_system_button.configure(state=fastboot_state)
 
 
 class ConfirmPage(BasePage):
@@ -294,6 +342,13 @@ class RecoveryPage(BasePage):
         self.back_button.pack(side="left")
         self.check_button = ttk.Button(buttons, text="Check sideload", command=self.app.check_sideload_async)
         self.check_button.pack(side="left", padx=(8, 0))
+        self.fastboot_button = ttk.Button(
+            buttons,
+            text="Fastboot: reboot to recovery",
+            command=lambda: self.app.fastboot_reboot_async("recovery", serial=self.app.target_serial),
+            state="disabled",
+        )
+        self.fastboot_button.pack(side="left", padx=(8, 0))
         self.install_button = ttk.Button(
             buttons,
             text="Install now",
@@ -311,6 +366,7 @@ class RecoveryPage(BasePage):
     def on_show(self) -> None:
         self.update_details()
         self.install_button.configure(state="disabled")
+        self.fastboot_button.configure(state="disabled")
         self.set_status("Checking the connected device...")
         self.app.check_sideload_async()
 
@@ -323,7 +379,25 @@ class RecoveryPage(BasePage):
         self.target_var.set(f"Device: {self.app.target_serial or 'not selected'}")
         self.output_var.set("")
 
+    def apply_detection(self, result: detection_mod.Detection) -> None:
+        serial = self.app.target_serial or ""
+        fastboot_device = result.fastboot_device(serial) if serial else None
+        if fastboot_device:
+            self.device_state_var.set(f"Fastboot state: {fastboot_device.state}")
+            self.install_button.configure(state="disabled")
+            self.fastboot_button.configure(state="normal")
+            self.set_status(
+                f"Device {serial} is in fastboot. Reboot it to recovery or Android before sideloading.",
+                error=True,
+            )
+            return
+        self.fastboot_button.configure(state="disabled")
+        self.apply_devices(list(result.adb_devices))
+        if not result.adb_devices and result.errors:
+            self.device_state_var.set(" ".join(result.errors))
+
     def apply_devices(self, devices: list[adb.AdbDevice]) -> None:
+        self.fastboot_button.configure(state="disabled")
         serial = self.app.target_serial
         device = next((item for item in devices if item.serial == serial), None)
         if not device:
@@ -348,6 +422,7 @@ class RecoveryPage(BasePage):
         self.check_button.configure(state=state)
         if installing:
             self.install_button.configure(state="disabled")
+            self.fastboot_button.configure(state="disabled")
             self.set_status("Running adb sideload. Keep the device connected and wait for it to finish...")
         else:
             self.install_button.configure(state="normal")

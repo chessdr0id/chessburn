@@ -22,6 +22,9 @@ class Detection:
     def adb_device(self, serial: str) -> adb.AdbDevice | None:
         return next((device for device in self.adb_devices if device.serial == serial), None)
 
+    def fastboot_device(self, serial: str) -> fastboot.FastbootDevice | None:
+        return next((device for device in self.fastboot_devices if device.serial == serial), None)
+
 
 def detect() -> Detection:
     errors: list[str] = []

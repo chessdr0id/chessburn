@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 
 from .package import sha256_file
 
@@ -65,6 +65,7 @@ class CatalogDevice:
     models: tuple[str, ...]
     maintainer: str
     releases: tuple[Release, ...]
+    detail_url: str = ""
 
     @property
     def latest(self) -> Release | None:
@@ -175,12 +176,16 @@ def _device_from_raw(raw: dict[str, Any], base_url: str) -> CatalogDevice:
     if isinstance(raw_releases, dict):
         raw_releases = [raw_releases]
     releases = tuple(_release_from_raw(item, base_url) for item in raw_releases if isinstance(item, dict))
+    detail_url = _text(raw.get("url") or raw.get("detail_url") or raw.get("api_url"))
+    if detail_url:
+        detail_url = urllib.parse.urljoin(base_url, detail_url)
     return CatalogDevice(
         id=device_id,
         name=_text(raw.get("name"), device_id),
         models=models,
         maintainer=_text(raw.get("maintainer")),
         releases=releases,
+        detail_url=detail_url,
     )
 
 
@@ -199,7 +204,7 @@ def parse_catalog(data: Any, base_url: str = "") -> Catalog:
     return Catalog(devices, generated, base_url)
 
 
-def fetch_catalog(url: str = DEFAULT_API_URL, timeout: float = 20) -> Catalog:
+def _fetch_json(url: str, timeout: float) -> Any:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -212,10 +217,27 @@ def fetch_catalog(url: str = DEFAULT_API_URL, timeout: float = 20) -> Catalog:
     except TimeoutError as exc:
         raise CatalogError("The device catalog request timed out.") from exc
     try:
-        data = json.loads(payload)
+        return json.loads(payload)
     except json.JSONDecodeError as exc:
         raise CatalogError("The device catalog is not valid JSON.") from exc
-    return parse_catalog(data, url)
+
+
+def fetch_catalog(url: str = DEFAULT_API_URL, timeout: float = 20) -> Catalog:
+    return parse_catalog(_fetch_json(url, timeout), url)
+
+
+def fetch_device(device: CatalogDevice, timeout: float = 20) -> CatalogDevice:
+    if not device.detail_url:
+        if device.releases:
+            return device
+        raise CatalogError(f"No device details URL is available for {device.id}.")
+    data = _fetch_json(device.detail_url, timeout)
+    if not isinstance(data, dict):
+        raise CatalogError(f"Device details for {device.id} are not a JSON object.")
+    detailed = _device_from_raw(data, device.detail_url)
+    if not detailed.releases:
+        raise CatalogError(f"No releases are available for {device.id}.")
+    return detailed
 
 
 def cache_dir() -> Path:

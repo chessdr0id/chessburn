@@ -109,13 +109,19 @@ mkdir -p "$OUT_DIR"
 install_base() {
   mkdir -p \
     "$BASE/usr/bin" \
+    "$BASE/usr/lib/$APP/assets" \
     "$BASE/usr/lib/$APP/core" \
     "$BASE/usr/lib/$APP/ui" \
     "$BASE/usr/share/applications" \
-    "$BASE/usr/share/doc/$APP"
+    "$BASE/usr/share/doc/$APP" \
+    "$BASE/usr/share/icons/hicolor/256x256/apps" \
+    "$BASE/usr/share/icons/hicolor/scalable/apps"
   install -m 644 "$ROOT/main.py" "$BASE/usr/lib/$APP/main.py"
   install -m 644 "$ROOT"/core/*.py "$BASE/usr/lib/$APP/core/"
   install -m 644 "$ROOT"/ui/*.py "$BASE/usr/lib/$APP/ui/"
+  install -m 644 "$ROOT"/assets/* "$BASE/usr/lib/$APP/assets/"
+  install -m 644 "$ROOT/assets/icon.png" "$BASE/usr/share/icons/hicolor/256x256/apps/$APP.png"
+  install -m 644 "$ROOT/assets/icon.svg" "$BASE/usr/share/icons/hicolor/scalable/apps/$APP.svg"
   install -m 644 "$ROOT/README.md" "$BASE/usr/share/doc/$APP/README.md"
   install -m 644 "$ROOT/LICENSE" "$BASE/usr/share/doc/$APP/LICENSE"
 
@@ -131,6 +137,7 @@ Type=Application
 Name=chessburn
 Comment=ADB sideload installer for Android devices
 Exec=chessburn
+Icon=chessburn
 Terminal=false
 Categories=Utility;System;
 EOF

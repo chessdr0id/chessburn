@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import json
+import os
 import queue
 import threading
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, TypeVar
 
-from core import adb, catalog as catalog_mod, detection as detection_mod, installer, package
+from core import adb, catalog as catalog_mod, detection as detection_mod, fastboot, installer, package
+from .guides import GuidesWindow
 from .pages import ConfirmPage, RecoveryPage, StartPage
 from .styles import apply_theme
 
@@ -14,13 +18,53 @@ from .styles import apply_theme
 T = TypeVar("T")
 
 
+def _settings_path() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME")
+    root = Path(base) if base else Path.home() / ".config"
+    return root / "chessburn" / "settings.json"
+
+
+def _load_dark_preference() -> bool:
+    try:
+        data = json.loads(_settings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return data.get("dark_mode") is True if isinstance(data, dict) else False
+
+
+def _save_dark_preference(enabled: bool) -> None:
+    path = _settings_path()
+    data: dict = {}
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(existing, dict):
+            data = existing
+    except (OSError, ValueError):
+        pass
+    data["dark_mode"] = enabled
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
 class ChessburnApp(tk.Tk):
     def __init__(self, api_url: str = catalog_mod.DEFAULT_API_URL) -> None:
         super().__init__()
-        apply_theme(self)
+        self.dark_mode = _load_dark_preference()
+        apply_theme(self, dark=self.dark_mode)
         self.title("chessburn 0.1 by bangkkuser")
-        self.geometry("760x620")
-        self.minsize(680, 600)
+        self.geometry("780x780")
+        self.minsize(700, 740)
+        self._icon_image: tk.PhotoImage | None = None
+        icon_path = Path(__file__).resolve().parent.parent / "assets" / "icon.png"
+        if icon_path.is_file():
+            try:
+                self._icon_image = tk.PhotoImage(file=str(icon_path))
+                self.iconphoto(True, self._icon_image)
+            except tk.TclError:
+                self._icon_image = None
 
         self.api_url = api_url
         self.catalog: catalog_mod.Catalog | None = None
@@ -32,7 +76,9 @@ class ChessburnApp(tk.Tk):
         self._catalog_loading = False
         self._checking_sideload = False
         self._installing = False
+        self._fastboot_working = False
         self._current_page_name = ""
+        self._guides_window: GuidesWindow | None = None
         self._ui_queue: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
 
         footer = ttk.Frame(self, padding=(28, 8))
@@ -40,6 +86,15 @@ class ChessburnApp(tk.Tk):
         self.step_var = tk.StringVar(value="")
         ttk.Label(footer, textvariable=self.step_var, style="Step.TLabel").pack(side="left")
         ttk.Label(footer, text="chessburn 0.1", style="Step.TLabel").pack(side="right")
+        self.theme_var = tk.StringVar(value="Light mode" if self.dark_mode else "Dark mode")
+        self.theme_button = ttk.Button(
+            footer,
+            textvariable=self.theme_var,
+            command=self.toggle_dark_mode,
+        )
+        self.theme_button.pack(side="right", padx=(0, 12))
+        self.guides_button = ttk.Button(footer, text="Guides", command=self.show_guides)
+        self.guides_button.pack(side="right", padx=(0, 12))
 
         self.container = ttk.Frame(self)
         self.container.pack(side="top", fill="both", expand=True)
@@ -54,6 +109,31 @@ class ChessburnApp(tk.Tk):
         }
         self.after(50, self._drain_ui_queue)
         self.show_page("start")
+
+    def show_guides(self) -> None:
+        window = self._guides_window
+        if window is not None:
+            try:
+                if window.winfo_exists():
+                    window.lift()
+                    window.focus_set()
+                    return
+            except tk.TclError:
+                pass
+        self._guides_window = GuidesWindow(self, dark=self.dark_mode)
+
+    def toggle_dark_mode(self) -> None:
+        self.dark_mode = not self.dark_mode
+        apply_theme(self, dark=self.dark_mode)
+        self.theme_var.set("Light mode" if self.dark_mode else "Dark mode")
+        _save_dark_preference(self.dark_mode)
+        window = self._guides_window
+        if window is not None:
+            try:
+                if window.winfo_exists():
+                    window.set_dark(self.dark_mode)
+            except tk.TclError:
+                pass
 
     def show_page(self, name: str) -> None:
         page = self.pages[name]
@@ -190,6 +270,13 @@ class ChessburnApp(tk.Tk):
                 raise catalog_mod.CatalogError(
                     f"Connected device '{codename}' was not found in the catalog."
                 )
+            if not device.releases:
+                self._post(
+                    lambda: self.start_page.set_status(
+                        f"Loading releases for {device.name}..."
+                    )
+                )
+                device = catalog_mod.fetch_device(device)
             release = device.latest
             if not release:
                 raise catalog_mod.CatalogError(f"No release is available for {device.id}.")
@@ -269,16 +356,79 @@ class ChessburnApp(tk.Tk):
         self._checking_sideload = True
         self.recovery_page.set_status("Checking ADB state...")
 
-        def success(devices: list[adb.AdbDevice]) -> None:
+        def success(result: detection_mod.Detection) -> None:
             self._checking_sideload = False
-            self.recovery_page.apply_devices(devices)
+            self.recovery_page.apply_detection(result)
 
         def error(exc: Exception) -> None:
             self._checking_sideload = False
             self.recovery_page.install_button.configure(state="disabled")
+            self.recovery_page.fastboot_button.configure(state="disabled")
             self.recovery_page.set_status(str(exc), error=True)
 
-        self._run_task(adb.list_devices, success, error)
+        self._run_task(detection_mod.detect, success, error)
+
+    def fastboot_reboot_async(self, target: str, serial: str | None = None) -> None:
+        if self._fastboot_working:
+            return
+        target_serial = serial or self.start_page.selected_fastboot_serial()
+        if not target_serial:
+            message = "No fastboot device selected."
+            self.start_page.set_status(message, error=True)
+            if self._current_page_name == "recovery":
+                self.recovery_page.set_status(message, error=True)
+            return
+        labels = {"system": "Android", "recovery": "recovery", "bootloader": "bootloader"}
+        label = labels.get(target, target)
+        if not messagebox.askyesno(
+            "Reboot from fastboot",
+            f"Reboot {target_serial} to {label}?\n\nKeep the device connected.",
+            parent=self,
+        ):
+            return
+        self._fastboot_working = True
+        self.start_page.set_busy(True, f"Rebooting {target_serial} from fastboot to {label}...")
+        if self._current_page_name == "recovery":
+            self.recovery_page.fastboot_button.configure(state="disabled")
+            self.recovery_page.set_status(
+                f"Rebooting {target_serial} from fastboot to {label}..."
+            )
+
+        def work() -> str:
+            return fastboot.reboot(target_serial, target)
+
+        def success(_output: str) -> None:
+            self._fastboot_working = False
+            self.start_page.set_busy(False)
+            self.start_page.set_status(
+                f"Reboot command sent. Waiting for {target_serial} to leave fastboot...",
+                ok=True,
+            )
+            if self._current_page_name == "recovery":
+                self.recovery_page.set_status("Reboot command sent. Checking the device again...")
+            self.after(1500, self._refresh_after_fastboot)
+
+        def error(exc: Exception) -> None:
+            self._fastboot_working = False
+            self.start_page.set_busy(False)
+            message = str(exc)
+            if target == "recovery":
+                message += (
+                    " If fastboot reboot recovery is unsupported, select Recovery mode with the "
+                    "bootloader volume keys. See Guides."
+                )
+            self.start_page.set_status(message, error=True)
+            if self._current_page_name == "recovery":
+                self.recovery_page.set_status(message, error=True)
+                self.recovery_page.fastboot_button.configure(state="normal")
+
+        self._run_task(work, success, error)
+
+    def _refresh_after_fastboot(self) -> None:
+        if self._current_page_name == "recovery":
+            self.check_sideload_async()
+        else:
+            self.refresh_devices_async()
 
     def install_now_async(self) -> None:
         if self._installing:

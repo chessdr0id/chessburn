@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#101826"/>
+      <stop offset="1" stop-color="#080d15"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0.2" y1="1" x2="0.8" y2="0">
+      <stop offset="0" stop-color="#ff3d00"/>
+      <stop offset="0.55" stop-color="#ff8f00"/>
+      <stop offset="1" stop-color="#ffd54f"/>
+    </linearGradient>
+    <linearGradient id="horse" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffdf5"/>
+      <stop offset="1" stop-color="#e7dcc4"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.72" r="0.55">
+      <stop offset="0" stop-color="#ff6d00" stop-opacity="0.4"/>
+      <stop offset="1" stop-color="#ff6d00" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="6" y="6" width="244" height="244" rx="54" fill="url(#bg)" stroke="#1f6feb" stroke-width="4"/>
+  <circle cx="128" cy="150" r="98" fill="url(#glow)"/>
+  <path d="M52 198 C56 174 78 164 82 136 C100 152 106 176 94 202 C82 210 66 210 52 198Z" fill="url(#flame)" opacity="0.95"/>
+  <path d="M190 204 C184 184 194 168 206 152 C210 174 222 186 214 206 C206 214 196 214 190 204Z" fill="url(#flame)" opacity="0.82"/>
+  <path d="M146 188 C150 166 164 158 166 134 C180 152 182 174 170 192Z" fill="url(#flame)" opacity="0.55"/>
+  <path d="M80 206 L74 172 C62 160 58 146 64 132 C70 116 84 104 102 100 L118 96 L108 80 C102 68 108 54 120 48 C132 42 146 48 154 60 L166 78 C178 92 186 110 190 130 C194 152 194 178 188 206 Z" fill="url(#horse)" stroke="#18212e" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="126" cy="84" r="4.5" fill="#101826"/>
+  <path d="M160 72 C170 86 178 104 182 124" fill="none" stroke="#cbbd9f" stroke-width="5" stroke-linecap="round" opacity="0.8"/>
+  <rect x="76" y="200" width="116" height="10" rx="5" fill="#d9cbb0"/>
+</svg>

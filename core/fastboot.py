@@ -79,3 +79,20 @@ def run(
 def list_devices(timeout: float = 10) -> list[FastbootDevice]:
     result = run(["devices"], timeout=timeout)
     return parse_devices(result.stdout)
+
+
+REBOOT_TARGETS = {
+    "system": ("reboot",),
+    "recovery": ("reboot", "recovery"),
+    "bootloader": ("reboot", "bootloader"),
+}
+
+
+def reboot(serial: str, target: str = "system", timeout: float = 30) -> str:
+    if not serial:
+        raise FastbootError("A fastboot serial number is required.")
+    args = REBOOT_TARGETS.get(target)
+    if args is None:
+        raise FastbootError(f"Unsupported fastboot reboot target: {target}")
+    result = run(args, serial=serial, timeout=timeout)
+    return (result.stdout or result.stderr or "").strip()

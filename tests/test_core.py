@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from core import adb, catalog, detection, fastboot, installer, package
+from core import adb, catalog, detection, fastboot, installer, package, recovery
 
 
 class AdbTests(unittest.TestCase):
@@ -32,6 +32,34 @@ class FastbootTests(unittest.TestCase):
         self.assertEqual(len(devices), 1)
         self.assertEqual(devices[0].serial, "serial1")
         self.assertEqual(devices[0].state, "fastboot")
+
+    def test_reboot_targets(self) -> None:
+        with mock.patch("core.fastboot.run", return_value=mock.Mock(stdout="", stderr="")) as run:
+            self.assertEqual(fastboot.reboot("serial1", "recovery"), "")
+            run.assert_called_once_with(("reboot", "recovery"), serial="serial1", timeout=30)
+        with mock.patch("core.fastboot.run", return_value=mock.Mock(stdout="ok", stderr="")) as run:
+            self.assertEqual(fastboot.reboot("serial1", "system"), "ok")
+            run.assert_called_once_with(("reboot",), serial="serial1", timeout=30)
+        with self.assertRaises(fastboot.FastbootError):
+            fastboot.reboot("serial1", "partition")
+        with self.assertRaises(fastboot.FastbootError):
+            fastboot.reboot("", "system")
+
+
+class RecoveryGuideTests(unittest.TestCase):
+    def test_guide_sections_cover_fastboot_and_sideload(self) -> None:
+        sections = recovery.guide_sections()
+        titles = [section.title for section in sections]
+        self.assertIn("Fastboot / bootloader", titles)
+        self.assertIn("Recovery sideload", titles)
+        fastboot_lines = " ".join(
+            line
+            for section in sections
+            if section.title == "Fastboot / bootloader"
+            for line in section.lines
+        )
+        self.assertIn("fastboot devices", fastboot_lines)
+        self.assertIn("Volume Down + Power", fastboot_lines)
 
 
 class PackageTests(unittest.TestCase):
@@ -140,6 +168,33 @@ class CatalogTests(unittest.TestCase):
         result = catalog.parse_catalog(data, "https://example.com/")
         self.assertEqual(len(result.devices), 1)
 
+    def test_summary_device_detail_url_and_fetch(self) -> None:
+        summary = catalog.parse_catalog(
+            {
+                "schema": 1,
+                "devices": [
+                    {
+                        "codename": "harpia",
+                        "name": "Moto G4 Play",
+                        "url": "devices/harpia.json",
+                    }
+                ],
+            },
+            "https://chessdr0id.github.io/api/v1/devices.json",
+        )
+        device = summary.find("harpia")
+        self.assertIsNotNone(device)
+        assert device is not None
+        self.assertEqual(device.detail_url, "https://chessdr0id.github.io/api/v1/devices/harpia.json")
+        self.assertIsNone(device.latest)
+
+        with mock.patch("core.catalog._fetch_json", return_value=self.sample()["devices"][0]) as fetch:
+            detailed = catalog.fetch_device(device)
+        fetch.assert_called_once_with(device.detail_url, 20)
+        self.assertEqual(detailed.id, "harpia")
+        self.assertEqual(detailed.latest.version, "2.0")
+        self.assertEqual(detailed.latest.system_package.name, "system.zip")
+
 
 class DetectionTests(unittest.TestCase):
     def test_detection_collects_errors(self) -> None:
@@ -150,6 +205,12 @@ class DetectionTests(unittest.TestCase):
             result = detection.detect()
         self.assertFalse(result.has_any_device)
         self.assertEqual(len(result.errors), 2)
+        self.assertIsNone(result.fastboot_device("missing"))
+
+        result = detection.Detection(
+            fastboot_devices=(fastboot.FastbootDevice("fb123"),)
+        )
+        self.assertEqual(result.fastboot_device("fb123").serial, "fb123")
 
 
 class InstallerTests(unittest.TestCase):
