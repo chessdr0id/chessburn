@@ -1,62 +1,62 @@
 # chessburn
 
-App Tkinter para detectar dispositivos ADB, selecionar um pacote ZIP e executar `adb sideload` com confirmação explícita.
+Tkinter app for detecting ADB devices, selecting a ZIP package, and running `adb sideload` with explicit confirmation.
 
-## Requisitos
+## Requirements
 
-- Python 3.10+ com Tkinter
-- Android SDK Platform-Tools (`adb` no `PATH`; `fastboot` opcional para detecção e reboot)
-- Sem dependências Python externas
+- Python 3.10+ with Tkinter
+- Android SDK Platform-Tools (`adb` on `PATH`; `fastboot` optional for detection and reboot)
+- No external Python dependencies
 
-## Executar
+## Run
 
 ```bash
 python main.py
 ```
 
-Opcionalmente, aponte para outro catálogo:
+Optionally, point to another catalog:
 
 ```bash
 python main.py --api-url https://chessdr0id.github.io/api/v1/devices.json
 ```
 
-Também é possível usar a variável `CHESSBURN_API_URL`.
+You can also use the `CHESSBURN_API_URL` environment variable.
 
 ## TUI (`chessburn-tui`)
 
-Cliente de terminal com a mesma lógica de detecção, catálogo, fastboot e sideload:
+Terminal client with the same detection, catalog, fastboot, and sideload logic:
 
 ```bash
 python3 tui/main.py
-# ou, depois de instalar o pacote:
+# or, after installing the package:
 chessburn-tui
 ```
 
-Opções: `--api-url` ou `CHESSBURN_API_URL`. Teclas: `Up/Down` navega, `Enter` executa, `r` atualiza dispositivos, `g`/`?` abre os guias, `Esc` volta e `q` sai. O TUI não usa X11/Wayland.
+Options: `--api-url` or `CHESSBURN_API_URL`. Keys: `Up/Down` navigates, `Enter` runs, `r` refreshes devices, `g`/`?` opens the guides, `Esc` goes back, and `q` quits. The TUI does not need X11 or Wayland.
 
-Empacotamento separado:
+Separate packaging:
 
 ```bash
 ./tui/pkg.sh --arch arm64 all
 ```
 
-Gera pacotes `chessburn-tui` em `dist/` para pacman, apt, dnf, alpine e xbps, com binário `/usr/bin/chessburn-tui`.
+Builds `chessburn-tui` packages into `dist/` for pacman, apt, dnf, alpine, and xbps, with the `/usr/bin/chessburn-tui` binary.
 
-## Fluxo
+## Flow
 
-1. Conecte o dispositivo com depuração USB ativa e escolha um ZIP local ou baixe a versão mais recente do catálogo.
-2. Confira pacote, SHA-256 e dispositivo de destino.
-3. Entre no modo sideload da recovery e use **Check sideload** antes de **Install now**.
+1. Connect a device with USB debugging enabled and choose a local ZIP or download the latest release from the catalog.
+2. Review the package, SHA-256, and target device.
+3. Enter sideload mode in recovery and use **Check sideload** before **Install now**.
 
-Se o aparelho aparecer em fastboot, use os botões **Reboot to recovery** ou **Reboot to Android** com confirmação explícita. O botão **Guides** abre instruções de ADB, fastboot, recovery e sideload.
+If the device shows up in fastboot, use **Reboot to recovery** or **Reboot to Android** with explicit confirmation. The **Guides** button opens ADB, fastboot, recovery, and sideload instructions.
 
-O app não faz wipe e não altera partições além do `adb sideload` explicitamente confirmado. O reboot via fastboot apenas executa `fastboot reboot`/`fastboot reboot recovery` depois de confirmado. O resultado deve ser conferido na tela do dispositivo e no próprio recovery.
+The app does not wipe data and does not modify partitions beyond the explicitly confirmed `adb sideload`. Fastboot reboot only runs `fastboot reboot`/`fastboot reboot recovery` after confirmation. Check the device screen and recovery itself to verify the result.
 
-Use o botão **Dark mode**/**Light mode** no rodapé para alternar o tema; a preferência fica salva em `~/.config/chessburn/settings.json` (ou em `$XDG_CONFIG_HOME/chessburn/settings.json`).
+Use the **Dark mode**/**Light mode** button in the footer to switch themes; the preference is saved in `~/.config/chessburn/settings.json` (or `$XDG_CONFIG_HOME/chessburn/settings.json`).
 
-## Catálogo `/api/v1/devices.json`
+## Catalog `/api/v1/devices.json`
 
-O app usa por padrão `https://chessdr0id.github.io/api/v1/devices.json`. Ele identifica o device conectado pelo `ro.product.device` (codename), busca o JSON indicado em `url` e baixa o `system package` do release mais recente, verificando o `sha256`.
+The app uses `https://chessdr0id.github.io/api/v1/devices.json` by default. It identifies the connected device by `ro.product.device` (codename), fetches the JSON from `url`, and downloads the latest release's `system package`, verifying its `sha256`.
 
 ```json
 {
@@ -79,7 +79,7 @@ O app usa por padrão `https://chessdr0id.github.io/api/v1/devices.json`. Ele id
 }
 ```
 
-O JSON do device contém os releases e arquivos:
+The device JSON contains releases and files:
 
 ```json
 {
@@ -104,9 +104,9 @@ O JSON do device contém os releases e arquivos:
 }
 ```
 
-O parser também aceita uma lista de devices ou `releases` embutidos no índice. Downloads são salvos em `~/.cache/chessburn` (ou em `CHESSBURN_CACHE`). Sem catálogo/rede, a seleção manual de ZIP continua funcionando.
+The parser also accepts a device list or embedded `releases` in the index. Downloads are saved to `~/.cache/chessburn` (or `CHESSBURN_CACHE`). Without a catalog or network, manual ZIP selection still works.
 
-## Pacotes
+## Packages
 
 ```bash
 ./pkg.sh
@@ -115,19 +115,19 @@ O parser também aceita uma lista de devices ou `releases` embutidos no índice.
 ./pkg.sh --arch amd64 all
 ```
 
-Formatos: `pacman` (`.pkg.tar.zst`), `apt` (`.deb`), `dnf` (`.rpm`), `alpine` (`.apk`) e `xbps` (`.xbps`). Sem argumentos, todos são gerados em `dist/`.
+Formats: `pacman` (`.pkg.tar.zst`), `apt` (`.deb`), `dnf` (`.rpm`), `alpine` (`.apk`), and `xbps` (`.xbps`). With no arguments, all formats are built in `dist/`.
 
-Arquiteturas: `arm64`/`aarch64`, `amd64`/`x86_64` e `armhf`/`armv7l`. Também é possível usar `VERSION`, `REVISION`, `MAINTAINER` e `OUT_DIR` como variáveis de ambiente.
+Architectures: `arm64`/`aarch64`, `amd64`/`x86_64`, and `armhf`/`armv7l`. You can also set `VERSION`, `REVISION`, `MAINTAINER`, and `OUT_DIR` as environment variables.
 
-O APK gerado não é assinado; para instalar localmente use `apk add --allow-untrusted`. Para distribuição oficial, assine com a chave da distro.
+The generated APK is unsigned; install it locally with `apk add --allow-untrusted`. For official distribution, sign it with the distro key.
 
-## Testes
+## Tests
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-## Estrutura
+## Structure
 
 ```text
 main.py
